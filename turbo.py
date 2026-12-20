@@ -215,6 +215,7 @@ done
 for f,s in files.items():compile(s,f,'exec')
 for s in (run,menu):subprocess.run(['bash','-n'],input=s,text=True,check=True)
 dst.mkdir(exist_ok=True)
+shutil.copyfile(src/'rewards.json',dst/'rewards.json')
 for f,s in files.items():(dst/f).write_text(s)
 (root/'turbo-run.sh').write_text(run)
 (root/'turbo.sh').write_text(menu)
