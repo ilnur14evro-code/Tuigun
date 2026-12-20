@@ -4,7 +4,7 @@ sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'ai'))
 from policy import Learner,HERE
 from memory import Mind,parse
 from runtime import World
-from advisor import summary,validate
+from advisor import summary,validate,parse_reply
 def rejected(fn):
     try:fn()
     except (ValueError,ArithmeticError):return
@@ -45,6 +45,10 @@ def main():
                      '{"action":true,"sign":1,"hypothesis":"a","lesson":"b"}']:
             rejected(lambda:validate(data))
         validate('{"action":2,"sign":-1,"hypothesis":"a","lesson":"b"}')
+        reply='{"action":2,\n"sign":-1,"hypothesis":"a","lesson":"b"}'
+        assert parse_reply('banner\n'+reply+'\nfooter')['action']==2
+        rejected(lambda:parse_reply(reply+'\n'+reply))
+        rejected(lambda:parse_reply(reply+'bad'))
         env=dict(os.environ,TUIGUN_DATA=td,HOME=td)
         def run(*cmd):
             return subprocess.run(['bash','run.sh',*cmd],cwd=HERE.parent,env=env,

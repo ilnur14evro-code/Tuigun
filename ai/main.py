@@ -8,7 +8,7 @@ from runtime import World,Monitor,Screen,report,replay,rss
 
 def arguments():
     p=argparse.ArgumentParser()
-    p.add_argument('mode',choices=['watch','train','hybrid','evaluate','replay','reset'])
+    p.add_argument('mode',choices=['watch','train','hybrid','evaluate','check-qwen','replay','reset'])
     p.add_argument('--profile',type=str.lower,choices=['auto','low','balanced','high'],default='auto')
     p.add_argument('--agents',choices=['auto','0','1','2','3','4','8'])
     p.add_argument('--llm',choices=['qwen','off'],default='off')
@@ -208,8 +208,37 @@ def evaluate(l,a):
             tps=round(steps/(time.monotonic()-start),2),peak_MiB=rss(),results=records)),flush=True)
     if original!=l.model():raise RuntimeError('evaluation mutated learner')
 
+def check_qwen(a):
+    # No learner, lock, profile or checkpoint. Use the same observation path as play.
+    a.llm='qwen'
+    advisor=Advisor(a)
+    if advisor.status=='MISSING':
+        missing=[]
+        if not advisor.binary:missing.append('llama-cli')
+        if not advisor.model.is_file():missing.append(str(advisor.model))
+        sys.exit('QWEN MISSING '+' '.join(missing)+'; run bash install.sh --qwen')
+    print('QWEN probing offline, timeout 45s ...',flush=True)
+    w=World(33,'endless')
+    try:
+        mind=Mind(w.read(),{},random.Random(1),32)
+    finally:
+        w.close()
+    try:
+        advisor.request(mind,0)
+        history=[]
+        advisor.poll(history)
+        while advisor.job:
+            time.sleep(.05)
+            advisor.poll(history)
+        if not advisor.valid:
+            sys.exit('QWEN '+advisor.status+' '+advisor.detail)
+        print('QWEN OK validated=1 latency=%.2fs'%advisor.latency)
+    finally:
+        advisor.close()
+
 def main():
     a=arguments()
+    if a.mode=='check-qwen':return check_qwen(a)
     home=Path(os.environ.get('TUIGUN_DATA','~/.tuigun-ai')).expanduser()
     home.mkdir(mode=0o700,parents=True,exist_ok=True)
     with (home/'lock').open('a') as lock:

@@ -84,7 +84,7 @@ class Screen:
                 f"Adam {s['updates']} {updates:.1f}/s",f"Loss {str(s['loss'])[:9]} V {m.value:.2f}",
                 f"Replay {len(l.replay)} DB {len(l.knowledge)}",f'Peak learner {rss()} MiB',
                 f'Env {mon.latency:.1f} Adam {mon.train_ms:.1f} ms',
-                f'Qwen {advisor.status} {advisor.latency}s']+[f'{k} {v}' for k,v in s['causes'].items()]
+                f'Qwen {advisor.status} OK:{advisor.valid} {advisor.latency}s']+[f'{k} {v}' for k,v in s['causes'].items()]
         elif self.panel==2:
             lines+=[f'Cells {len(m.cells)} Obj {len(m.objects)}',f'Goal {m.goal} Discover {m.discoveries}',
                     f'STM {len(m.short)} Events {len(m.events)}']
