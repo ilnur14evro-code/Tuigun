@@ -100,8 +100,8 @@ receive 2 || fail med
 use_item "$selected"
 ((hurts[4]==0)) || fail healing
 hp=1 water=0
-advance 60
-[[ $mode == death ]] || fail death
+keys t 1
+[[ $mode == death && -s $world_file.last-life ]] || fail death
 save_world
 campaign_start || fail reload_dead
 [[ $mode == death ]] || fail lost_death

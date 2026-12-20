@@ -35,7 +35,7 @@ log_event() {
 # single tile identifiers can be restored. Save files are never executed.
 snapshot() {
     local name i
-    printf 'TGN2 %s %s\n' "$seed" "$revision" || return 1
+    printf 'TGN3 %s %s\n' "$seed" "$revision" || return 1
     for name in "${state_fields[@]}"; do printf 'V %s %s\n' "$name" "${!name}" || return 1; done
     for name in "${index_fields[@]}" "${map_fields[@]}"; do
         local -n table=$name
@@ -48,7 +48,10 @@ save_world() {
     ((campaign)) && [[ $world_file ]] || return 0
     local next_slot=$((1-world_slot))
     ((++revision))
-    if snapshot > "$world_file.$next_slot"; then
+    local path="$world_file.$next_slot" tmp
+    tmp=$path
+    if command -v mv >/dev/null; then tmp=$path.tmp.$$; fi
+    if snapshot > "$tmp" && { [[ $path == "$tmp" ]] || mv -f -- "$tmp" "$path"; }; then
         world_slot=$next_slot unsaved=0 disk_error=0
     else
         disk_error=1
@@ -61,7 +64,7 @@ read_world() {
     local -a records
     [[ -f $world_file.$slot ]] || return 1
     mapfile -t records < "$world_file.$slot" || return 1
-    [[ ${records[0]} =~ ^TGN[12]\ $seed\ ([1-9][0-9]{0,11})$ ]] || return 1
+    [[ ${records[0]} =~ ^TGN[123]\ $seed\ ([1-9][0-9]{0,11})$ ]] || return 1
     version=${BASH_REMATCH[1]}
     ((version>revision)) && [[ ${records[-1]} == "END $version" ]] || return 1
     local num='^-?(0|[1-9][0-9]{0,12})$'
@@ -83,6 +86,7 @@ read_world() {
     if [[ ${records[0]} == TGN1* ]]; then
         ((count==base_fields)) || return 1
         serial_person=0 braces=3 roof_hp=100 components=()
+    elif [[ ${records[0]} == TGN2* ]]; then ((count==v2_fields)) || return 1
     else ((count==${#state_fields[@]})) || return 1; fi
     for name in "${index_fields[@]}" "${map_fields[@]}"; do
         local -n clear_table=$name
@@ -107,6 +111,7 @@ reload_area() {
 
 campaign_start() {
     local i n kind
+    survival_init
     campaign=1 revision=0 world_slot=1 disk_error=0 unsaved=0
     world_file=$HOME/.tuigun-$seed.world
     ((watching)) && world_file=
@@ -165,6 +170,7 @@ remove_item() {
     local n=$1 k i
     [[ ${carried[n]} ]] || return 1
     k=${carried[n]}
+    unset 'freshness[n]'
     clear_slot "$n"
     unset 'carried[n]' 'rotated[n]'
     ((belt==n)) && belt=0

@@ -48,13 +48,13 @@ play() {
     shopt -s checkwinsize
     trap 'resize=2' WINCH
     tty_state=
-    trap 'restore_screen; if ((watching)); then pool_stop; brain_save; elif ((campaign)); then save_world; fi' EXIT
+    trap 'restore_screen; if ((watching)); then brain_save; elif ((campaign)); then save_world; fi' EXIT
     # Guard against echo between Bash reads when stty is available.
     if command -v stty >/dev/null && tty_state=$(stty -g); then stty -echo || tty_state=; fi
     trap 'exit 130' INT TERM HUP
     if ((watching)); then
         trap '' PIPE
-        pool_start
+        helper_pid=() sync_rounds=0
     fi
 
     printf '\033[?1049h\033[?25l\033[?1006h\033[?1000h'
@@ -85,7 +85,7 @@ play() {
         if ((watching && !paused && width>=32 && height>=8)); then
             clock_us
             ((watch_due)) || watch_due=$((now+delays[speed]))
-            if ((helper_count)); then pool_tick; fi
+
             clock_us
             if ((just_drawn && now>=watch_due)); then watch_due=$((now+1000)); fi
             if ((now>=watch_due)); then
@@ -273,53 +273,6 @@ utility() {
     return 0
 }
 
-agent_act() {
-    local n kind
-    if ((!campaign)); then action "$last_key"; return; fi
-    dirty=1 notice=
-    if [[ $mode == death ]]; then
-        inherit_world
-        before=0
-        utility; before=$utility_value
-        return
-    fi
-    if [[ $mode == encounter ]]; then
-        last_key="fight$((choice%5+1))"
-        encounter_action "$((choice%5+1))"
-        return
-    fi
-    case $last_key in
-        drink|eat|heal)
-            case $last_key in drink) kind=0 ;; eat) kind=1 ;; heal) kind=2 ;; esac
-            for n in "${!carried[@]}"; do
-                if ((carried[n]==kind)); then use_item "$n"; break; fi
-            done ;;
-        rest) advance 240 1 ;;
-        buyW) market_kind=0; trade f ;;
-        buyF) market_kind=1; trade f ;;
-        sell) market_kind=1; trade x ;;
-        roof) build 2 ;;
-        well) build 4 ;;
-        fill) build 7 ;;
-        stove) build 3 ;;
-        power) build 5 ;;
-        found) build 6 ;;
-        mail) trade j ;;
-        home) travel 4 ;;
-        fire) shoot ;;
-        novaya) travel 1 ;;
-        rudnik) travel 2 ;;
-        most) travel 3 ;;
-        service) trade e ;;
-        cell) market_kind=3; trade f ;;
-        bandage) craft 1 ;;
-        reload) reload_arm ;;
-        buyMed) market_kind=2; trade f ;;
-        *) campaign_key "$last_key" ;;
-    esac
-    if ((minutes==before_time && hp>0)); then advance 1; fi
-}
-
 # Alternating snapshots: a truncated write leaves the other generation intact.
 # Store data only, never source a save as Bash code.
 brain_save() {
@@ -372,140 +325,3 @@ brain_load() {
     brain_read_slot 1 || :
 }
 
-helper_view() {
-    cast
-    brain_observe
-}
-
-helper_loop() {
-    trap - EXIT INT TERM HUP WINCH PIPE
-    local index=$1 j round training_worker=1 old_pose
-    local -a request
-    brain_file= save= loot_save= helper_count=0
-    history=() trace=() signature= learned=0 steps=0 updates=0 pending=0
-    cols=32 rows=18 debug=0 mode=view paused=0
-    ((seed=(seed+104729*index)%1000000000,angle=index*9,
-      explore_pct=index*20-5))
-    street
-    campaign_start || return
-    layout
-    helper_view
-    while read -ra request; do
-        ((${#request[@]}==parameters+1)) || break
-        round=${request[0]}
-        layer=("${request[@]:1:200}")
-        output=("${request[@]:201:out_count}")
-        for ((j=0;j<batch_size;j++)); do
-            brain_choose
-            agent_act
-            helper_view
-        done
-        printf '%d %s %s\n' "$round" "${layer[*]}" "${output[*]}" || break
-    done
-}
-
-pool_start() {
-    local i
-    helper_pid=() helper_in=() helper_out=() busy=() received=()
-    shared_steps=0 sync_rounds=0 dispatched=0
-    for ((i=1;i<=helper_count;i++)); do
-        # Bash warns for concurrent named coprocs. Keep separate handles.
-        case $i in
-            1) coproc TUI1 { helper_loop 1; } ;;
-            2) coproc TUI2 { helper_loop 2; } ;;
-            3) coproc TUI3 { helper_loop 3; } ;;
-        esac 2>/dev/null
-        helper_pid[i]=$!
-        local -n pair="TUI$i"
-        helper_out[i]=${pair[0]}
-        helper_in[i]=${pair[1]}
-    done
-}
-
-# One bounded request and one reply per pipe. All workers see exactly
-# the same checkpoint for a round. Worlds and sensory traces stay local.
-pool_send() {
-    local i packet
-    baseline_weights=("${layer[@]}" "${output[@]}")
-    summed=() contributors=0
-    ((++dispatched))
-    printf -v packet '%d %s' "$dispatched" "${baseline_weights[*]}"
-    for i in "${!helper_pid[@]}"; do
-        if printf '%s\n' "$packet" 2>/dev/null >&"${helper_in[i]}"; then
-            busy[i]=1
-        else
-            pool_close "$i"
-        fi
-    done
-}
-
-pool_collect() {
-    local i fd j waiting=0 timeout=${1:-0} read_limit=${1:-0.3}
-    local -a reply
-    for i in "${!helper_pid[@]}"; do
-        ((busy[i])) || continue
-        fd=${helper_out[i]}
-        if [[ $timeout == 0 ]] && ! read -r -t 0 -u "$fd" 2>/dev/null; then
-            if kill -0 "${helper_pid[i]}" 2>/dev/null; then waiting=1; else pool_close "$i"; fi
-            continue
-        fi
-        if ! read -r -u "$fd" -t "$read_limit" -a reply 2>/dev/null ||
-           ((${#reply[@]}!=parameters+1 || reply[0]!=dispatched)); then
-            pool_close "$i"
-            continue
-        fi
-        for ((j=0;j<parameters;j++)); do
-            ((summed[j]+=reply[j+1]-baseline_weights[j]))
-        done
-        busy[i]=0
-        ((++contributors,received[i]+=batch_size))
-    done
-    ((waiting==0))
-}
-
-# Apply a damped mean delta to the CURRENT main weights so that visible
-# steps taken during a round are preserved. Round symmetrically at zero.
-pool_merge() {
-    local j d v bound denom=$((contributors+1))
-    ((contributors)) || return 0
-    local -a weights=("${layer[@]}" "${output[@]}")
-    for ((j=0;j<parameters;j++)); do
-        ((d=summed[j],bound=j<200?32:64,
-          v=weights[j]+(d+(d<0?-1:1)*(denom/2))/denom,
-          weights[j]=v< -bound?-bound:v>bound?bound:v))
-    done
-    layer=("${weights[@]:0:200}")
-    output=("${weights[@]:200:out_count}")
-    ((shared_steps+=contributors*batch_size,lifetime_xp+=contributors*batch_size,++sync_rounds))
-    contributors=0
-    if ((lifetime_xp-saved_xp>=300)); then brain_save; fi
-    return 0
-}
-
-pool_tick() {
-    ((paused || pending || !${#helper_pid[@]})) && return 0
-    if ((dispatched)); then
-        pool_collect || return 0
-        pool_merge
-    fi
-    pool_send
-}
-
-pool_close() {
-    local i=$1 fd
-    fd=${helper_in[i]}
-    if [[ $fd ]]; then
-        printf "stop\n" 2>/dev/null >&"$fd" || :
-        exec {fd}>&-
-    fi
-    wait "${helper_pid[i]}" 2>/dev/null || :
-    unset 'helper_pid[i]' 'helper_in[i]' 'helper_out[i]' 'busy[i]'
-}
-
-pool_stop() {
-    local i
-    if ((dispatched && !paused && !pending)); then
-        pool_collect 2 && pool_merge
-    fi
-    for i in "${!helper_pid[@]}"; do pool_close "$i"; done
-}

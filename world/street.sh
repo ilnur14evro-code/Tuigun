@@ -204,6 +204,7 @@ add_to_bag() {
     fi
     ((bag[kind]++,bag_count++,grams+=item_mass[kind],++serial))
     carried[serial]=$kind
+    if ((campaign && (kind==1 || kind>=5 && kind<65))); then freshness[serial]=$minutes; fi
     selected=$serial
     if ! find_space "$kind" 0; then
         turn=1

@@ -41,7 +41,8 @@ cast() {
     local r=15 ray n x y k mat id i slot prev step a b
     origin_x=$((px>>10)) origin_y=$((py>>10))
     if ((campaign)); then
-        ((weather==3)) && r=8
+        ((weather==3 || weather==4 || phase==2 && district==town)) && r=8
+        ((hour==6 || hour==19)) && r=7
         if (((night || level<0) && !(at_home && power))); then
             ((r=lamp?11:4))
         fi

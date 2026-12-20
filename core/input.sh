@@ -49,7 +49,8 @@ action() {
         a|4) angle=27 mx=-1024 ;;
         d|6) angle=9 mx=1024 ;;
         x) ((eye=eye==1741 ? 1050 : 1741)) ;;
-        j|' ') [[ $mode == view ]] && { direction; vault; } ;;
+        j|' ') if ((campaign && (hurts[4]+hurts[5]>=25 || stamina<8))); then notice='Cannot vault'
+               elif [[ $mode == view ]]; then direction; vault; fi ;;
         f|5) [[ $mode == view ]] && interact ;;
         m|3) if [[ $mode == map ]]; then mode=view; else mode=map; fi ;;
     esac

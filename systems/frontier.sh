@@ -52,7 +52,7 @@ encounter_action() {
             return ;;
         4)
             if ! take_kind 2; then notice='Need bandage'; return; fi
-            ((hp+=24,hp=hp>100?100:hp)) ;;
+            bleeding=0; ((hp+=24,hp=hp>100?100:hp)) ;;
         *) return ;;
     esac
     ((focus)) && beast_hp[focus]=$foe_hp

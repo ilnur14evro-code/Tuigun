@@ -124,7 +124,7 @@ stability() {
     if ((shelter && (bearing<load || roof_hp<=0))); then
         shelter=0 power=0 roof_hp=0
         ((stone++,wood++))
-        if ((at_home)); then wound 12 1; fi
+        if ((at_home)); then wound 12 1 14; fi
         log_event 22 "$day"
         notice='Roof fell! Salvaged W1 S1'
         locate
@@ -188,7 +188,7 @@ mobile_tick() {
         ((beast_hp[i]>0)) || continue
         ((x=beast_x[i],y=beast_y[i],d=(x-gx_player)**2+(y-gy_player)**2,
           sign=beast_kind[i]==3?-1:1))
-        if ((d<=1 && sign==1 && town<0 && !at_home && !covered)); then
+        if ((d<=1 && sign==1 && !safe && !at_home && !covered)); then
             ((focus=i,enemy=beast_kind[i],foe_hp=beast_hp[i]))
             mode=encounter
             log_event 15 "$enemy"
@@ -211,7 +211,7 @@ mobile_tick() {
                 continue
             fi
             ((mx=(x<beast_x[prey])-(x>beast_x[prey]),my=(y<beast_y[prey])-(y>beast_y[prey])))
-        elif ((d>64 && !beast_alert[i] || town>=0 || covered)); then
+        elif ((d>64 && !beast_alert[i] || safe || covered)); then
             ((step=(minutes+i*11+seed)%4,mx=(step==1)-(step==3),my=(step==0)-(step==2)))
         elif ((beast_kind[i]==2 && beast_hp[i]<8)); then
             sign=-1

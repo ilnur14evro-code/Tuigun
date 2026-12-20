@@ -88,6 +88,9 @@ compose() {
             ((lamp)) && data+=" L$charge"
             ((eye<1280)) && data+=' LOW'
             msg=$notice
+            if ((bleeding || oxygen<50 || infection>=45 || poison>=40 || warmth<22 || warmth>75)); then
+                msg="Bleed$bleeding Air$oxygen Inf$infection Tox$poison T$warmth"
+            fi
             if ((disk_error)); then msg='SAVE FAILED'
             elif ((paused)); then msg='P Resume   0 Save and quit'
             elif [[ ! $msg && $mode == view ]]; then

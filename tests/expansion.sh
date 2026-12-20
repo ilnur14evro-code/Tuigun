@@ -78,7 +78,7 @@ beast_y=(0 20 20)
 beast_alert=()
 mobile_tick
 ((beast_hp[2]==0 && beast_hp[1]==13)) || fail hunt
-town=-1 at_home=0 covered=0
+town=-1 safe=0 at_home=0 covered=0
 beast_x[1]=15 beast_y[1]=24
 mobile_tick
 [[ $mode == encounter && $focus == 1 ]] || fail contact

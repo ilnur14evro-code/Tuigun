@@ -1,0 +1,8 @@
+*.so
+*.tmp
+*.gguf
+*.pyc
+__pycache__/
+.tuigun*
+ddqn.*
+episode-*.json

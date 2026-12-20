@@ -28,7 +28,8 @@ show_panel() {
             2) panel 'CONTROLS' 'Arrows walk   Q E face' 'X Crouch  J Vault  R Wait' ', Downstairs  . Upstairs' 'I then U use or E belt' 'G trader hours 07-21' '0 Save & exit  P Pause' 'Arrows: next page  3/4' ;;
             3) panel "MAP KEY" "@ You   ^ Camp   * Cache" "# % X Walls  = Window" "+ Door  / Open  - Vault" "W Water R Food H Hammer" "A Med B Battery ! Chapel" "& Tree   ~ River   _ Ice" 'V Systems  ! Shoot   4/4' ;;
             esac ;;
-        body) panel "$date_text $clock_text ${sky_names[weather]} ${temp}C" \
+        body) body_panel ;;
+        details) panel "$date_text $clock_text ${sky_names[weather]} ${temp}C" \
              "HP $hp Food $food H2O $water" "Energy $energy Cold $cold Wet $wet" \
              "Rad $dose Zone $hazard Cover $covered" "Head ${hurts[0]:-0} Chest ${hurts[1]:-0} damage" \
              "Arms ${hurts[2]:-0}/${hurts[3]:-0} Legs ${hurts[4]:-0}/${hurts[5]:-0}" \
@@ -58,7 +59,7 @@ show_panel() {
             panel "CACHE $((gx_player-level*98304)),$gy_player Z$level" "< ${item_name[cache_kind]} >" "Here ${stores[$k]:-0}  Bag ${bag[cache_kind]:-0}" \
                'Arrows select' 'X Store one   F Take one' "Lost $death_x,$death_y Z$death_level" ;;
         journal)
-            local labels=('Collapse' 'Novaya built' 'Rudnik built' 'Most built' 'Survivor' 'Wound' 'Death' 'Roof weathering' 'Caravan sent' 'Caravan arrived' 'Caravan lost' 'Mail delivered' 'Travel' 'Village founded' 'Construction' 'Encounter' 'Won encounter' 'Radio online' 'Chapel repair' 'Birth total' 'Death total' 'Succession' 'Roof collapse')
+            local labels=('Collapse' 'Novaya built' 'Rudnik built' 'Most built' 'Survivor' 'Wound' 'Death' 'Roof weathering' 'Caravan sent' 'Caravan arrived' 'Caravan lost' 'Mail delivered' 'Travel' 'Village founded' 'Construction' 'Encounter' 'Won encounter' 'Radio online' 'Chapel repair' 'Birth total' 'Death total' 'Succession' 'Roof collapse' 'Warning' 'Emergency')
             line "HISTORY D$day  Mail $quests"
             for ((i=events-1;i>=0 && i>=events-24 && ${#next[@]}<=height;i--)); do
                 ((k=i%24))
@@ -67,17 +68,42 @@ show_panel() {
                 line "D${log_day[k]} ${labels[log_code[k]]} $n"
             done
             panel ;;
-        death) panel 'YOU DIED' "Generation $generation  Day $day" "Gear $((gx_player-level*98304)),$gy_player Z$level" \
+        death) panel "DIED: ${causes[cause]}" "Generation $generation  Day $day" "Gear $((gx_player-level*98304)),$gy_player Z$level" \
                "Survived $((day-start_day)) days" '1 New survivor in same world' 'Find your gear with O' 'Your village remains.' '0 Save and exit' ;;
     esac
 }
 
 campaign_key() {
+    local previous=$minutes prior_mode=$mode
+    campaign_command "$1"
+    if ((!watching && minutes!=previous)); then
+        local code j
+        printf -v code '%d' "'$1"
+        life_history[life_steps%128]="$minutes $code $hp $water $food $energy $pain $bleeding $infection $poison $oxygen $warmth"
+        ((++life_steps))
+        if [[ $mode == death && $prior_mode != death && $world_file ]]; then
+            {
+                printf 'TUIGUN-LIFE1 DEATH %s critical=%s day=%s generation=%s\n' "${causes[cause]}" "$critical" "$day" "$generation"
+                for ((j=life_steps>128?life_steps-128:0;j<life_steps;j++)); do
+                    printf '%s\n' "${life_history[j%128]}"
+                done
+            } > "$world_file.last-life" || disk_error=1
+        fi
+    fi
+    return 0
+}
+
+campaign_command() {
     local key=$1 old_x=$px old_y=$py old_mode=$mode
     notice= dirty=1
     if [[ $key == 0 ]]; then running=0; return; fi
     if [[ $mode == death ]]; then
         if [[ $key == 1 ]]; then inherit_world; save_world; fi
+        return
+    fi
+    if ((alertness<10)) && [[ $key != c && $key != p && $mode == view && $paused == 0 ]]; then
+        advance 60 1
+        notice='Faint: one hour passes'
         return
     fi
     if [[ $mode == encounter ]]; then
@@ -108,6 +134,7 @@ campaign_key() {
             mode=view
         else
             case $mode in
+                body) [[ $key == d ]] && mode=details ;;
                 guide) case $key in
                     w|a) ((guide_page=(guide_page+3)%4)) ;;
                     d|s) ((guide_page=(guide_page+1)%4)) ;;
@@ -159,8 +186,9 @@ campaign_key() {
                 action "$key"
                 if ((px!=old_x || py!=old_y)); then
                     if [[ $key == j || $key == " " ]]; then ((distance+=2)); else ((distance++)); fi
-                    advance "$((1+(hurts[4]+hurts[5]>0)+(energy==0)))"
-                elif [[ $key == f || $key == 5 ]]; then advance 1; fi ;;
+                    ((stamina-=1+(hurts[4]+hurts[5]>0),stamina=stamina<0?0:stamina))
+                    advance "$((1+(hurts[4]+hurts[5]>0)+(energy==0)+(stamina==0)+(fatigue>=80)))"
+                elif [[ $key == f || $key == 5 ]]; then advance "$((1+(hurts[2]+hurts[3]>0)))"; fi ;;
         esac
     fi
     if [[ $old_mode == "$mode" && $key == [wasd] && $mode != view ]]; then return 0; fi

@@ -35,12 +35,17 @@ locate() {
     room_at_camera
     ((covered=(inside && level!=2) || (at_home && shelter>0)))
     if ((level)); then hazard=0 town=-1 at_home=0; fi
+    zone_at_player
     return 0
 }
 
 wound() {
     local damage=$1 part=$2
-    ((hurts[part]+=damage,hp-=damage,injury_count++,stress+=10,stress=stress>100?100:stress))
+    ((hurts[part]+=damage,injury_count++,stress+=10,stress=stress>100?100:stress,
+      pain+=damage,pain=pain>100?100:pain,bleeding+=damage/9,bleeding=bleeding>8?8:bleeding))
+    harm "$damage" "${3:-13}"
+    if ((hurts[0]>=45)); then hp=0 cause=2
+    elif ((hurts[1]>=65)); then hp=0 cause=3; fi
     notice="Wound: ${parts[part]} -$damage HP"
     log_event 5 "$damage"
 }
@@ -48,7 +53,7 @@ wound() {
 # Every action advances the same calendar. Long journeys are split at
 # hour boundaries, so resting cannot bypass a caravan or midnight.
 advance() {
-    local previous_settlers=$settlers remain=$1 rest=${2:-0} chunk old_hour old_day
+    local previous_phase=$phase previous_settlers=$settlers remain=$1 rest=${2:-0} chunk old_hour old_day
     locate
     if [[ $3 == 1 ]]; then covered=0 town=-1 at_home=0; fi
     if [[ $3 == 2 ]]; then covered=1; fi
@@ -63,6 +68,7 @@ advance() {
             calendar
             if ((old_day!=day)); then daily_world; fi
             hourly_world
+            regional_hour
             ((food-=3,water-=4+(temp>22)*2,energy-=3+(grams>5000)+(hurts[4]+hurts[5]>0)))
             if ((rest)); then ((energy+=covered?19:10)); fi
             if ((covered)); then
@@ -81,11 +87,15 @@ advance() {
                 if ((${!stat}<0)); then printf -v "$stat" 0; fi
                 if ((${!stat}>100)); then printf -v "$stat" 100; fi
             done
-            ((hp-=(water==0)*10+(food==0)*5+(energy==0)*3+(cold>=75)*5+(dose>=60)*4))
+            body_hour "$rest"
+            if ((hp<=0)); then break; fi
+            if ((rest && remain>0 && (bleeding>=3 || oxygen<35 || phase==2 && previous_phase!=2))); then
+                notice="Rest interrupted"; break
+            fi
             if ((rest && food>30 && water>30 && cold<50 && dose<60 && hp>0)); then
                 ((hp+=2,hp=hp>100?100:hp))
             fi
-            if ((town<0 && !covered && !at_home && minutes>=next_risk)); then
+            if ((!safe && !covered && !at_home && minutes>=next_risk)); then
                 rand_below 10
                 ((next_risk=minutes+120))
                 if ((roll_value<2+night && !enemy && hp>0)); then
@@ -110,6 +120,7 @@ advance() {
         if [[ $mode == view ]]; then mobile_tick; fi
     fi
     if ((hp<=0)); then
+        ((cause)) || cause=1
         hp=0 mode=death lamp=0 enemy=0
         log_event 6 "$generation"
     fi
@@ -120,12 +131,17 @@ use_item() {
     local n=$1 k i
     if [[ ! ${carried[n]} ]]; then notice='No item'; return; fi
     k=${carried[n]}
+    if [[ ${freshness[n]} ]] && ((minutes-freshness[n]>(temp>18?1440:4320))); then
+        ((poison+=30))
+        remove_item "$n"; advance 2; notice="Spoiled! Tox +30"; return
+    fi
     case $k in
         0) if ((water==100)); then notice='Already hydrated'; return; fi
            ((water+=45,water=water>100?100:water)) ;;
         1) if ((food==100)); then notice='Already fed'; return; fi
            ((food+=40,food=food>100?100:food)) ;;
-        2) if ((hp==100 && !injury_count)); then notice='No wounds'; return; fi
+        2) if ((hp==100 && !injury_count && !bleeding && !infection)); then notice='No wounds'; return; fi
+           bleeding=0; ((infection=infection>20?infection-20:0,pain/=2))
            ((hp+=25,hp=hp>100?100:hp))
            for i in "${!hurts[@]}"; do
                if ((hurts[i]>0)); then hurts[i]=0; break; fi
@@ -153,6 +169,7 @@ inherit_world() {
     ((generation++,start_day=day,px=home_x*1024+512,py=home_y*1024+512))
     hp=100 food=70 water=70 energy=95 wet=0 dose=0 cold=0 hurts=() injury_count=0
     wood=0 stone=0 cloth=0 metal=0 coins=8 tool_wear=0 stress=0 morale=65 coat=0 mask=0 skill=0
+    body_init
     angle=0 pitch=0 eye=1741 lamp=0 charge=45 mode=view level=0
     reload_area
     locate

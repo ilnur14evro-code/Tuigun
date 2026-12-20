@@ -11,6 +11,7 @@ daily_world() {
         else ((population[i]--)); fi
         if ((i==0 && power)); then ((stock[k+1]+=2)); fi
     done
+    regional_day
     people_tick
     weathering
     if ((garden && month>=4 && month<=10 && well)); then
@@ -34,8 +35,9 @@ daily_world() {
 hourly_world() {
     if ((cargo && minutes>=arrival)); then
         rand_below 10
-        if ((roll_value || power)); then
+        if ((roll_value+relations>0 || power)); then
             ((stock[destination*5+cargo]+=2))
+            if ((sickness[cargo-1]>2)); then sickness[destination]=4; fi
             log_event 9 "$destination"
         else log_event 10 "$destination"; fi
         cargo=0
@@ -57,6 +59,7 @@ trade() {
         s|d) ((market_kind=(market_kind+1)%5)); return ;;
     esac
     if ((hour<7 || hour>=21 || !population[town])); then notice='Market closed 21-07'; return; fi
+    if ((phase==2 && district==town)); then notice="Market evacuated"; return; fi
     prices
     case $key in
         f)
@@ -82,7 +85,7 @@ trade() {
             case $town in
                 0) if ((coins<6)); then notice='Need 6 coins'; return; fi
                    ((coins-=6,hp+=35,hp=hp>100?100:hp,dose=dose>20?dose-20:0))
-                   hurts=() injury_count=0 notice='Doctor treated you' ;;
+                   hurts=() injury_count=0 infection=0 bleeding=0 poison=0 pain=0 notice='Doctor treated you' ;;
                 1) if ((coins<4)); then notice='Need 4 coins'; return; fi
                    ((stone+=4,metal+=2,coins-=4)); notice='Stone +4 Metal +2' ;;
                 2) if ((coins<4)); then notice='Need 4 coins'; return; fi
@@ -102,6 +105,7 @@ travel() {
     esac
     ((dx1=tx-gx_player,dy1=ty-gy_player,
       metres=(dx1<0?-dx1:dx1)+(dy1<0?-dy1:dy1)))
+    if ((phase==2 && route==district+1)); then notice="Route closed"; return; fi
     if ((!metres)); then notice='Already here'; return; fi
     if ((metres>1500)); then notice='Too far. Return within 1500m'; return; fi
     if ((rail && town>=0 && route<4 && coins>=3)); then
