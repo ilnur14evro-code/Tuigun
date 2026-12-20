@@ -124,7 +124,8 @@ def draw(s,m,b,i,n,pause,speed):
     if not full:
         def bar(k):
             x=max(0,min(100,v[k]));return '█'*(x//10)+'░'*(10-x//10)+f'{x:4}'
-        rows+=['Здоровье '+bar(0)+'   Энергия '+bar(3), 'Вода     '+bar(1)+'   Еда     '+bar(2)+'  Тепло '+str(v[14]),f'Qwen {b.status}  {b.latency} с | Цель: '+goal]
+        if w<62:rows+=[f'Здоровье {v[0]}  Энергия {v[3]}',f'Вода {v[1]}  Еда {v[2]}  Тепло {v[14]}',f'Qwen {b.status} | {goal}']
+        else:rows+=['Здоровье '+bar(0)+'   Энергия '+bar(3), 'Вода     '+bar(1)+'   Еда     '+bar(2)+'  Тепло '+str(v[14]),f'Qwen {b.status}  {b.latency} с | Цель: '+goal]
         if not hasattr(m,'journal'):m.journal=deque(maxlen=3);m.mark=0
         if time.monotonic()>m.mark:
             m.mark=time.monotonic()+2
@@ -145,17 +146,19 @@ def draw(s,m,b,i,n,pause,speed):
     if len(m.atlas)>5000:m.atlas={k:c for k,c in m.atlas.items() if k in m.cells}
     path=set(m.path);width=w//2
     for y in range(height):
-        line='';dy=y-height//2
+        line='';dy=y-height//2;lastshade=None
         for x in range(width):
             dx=x-width//2;k=(m.region,m.z,m.x+dx,m.y+dy)
             c=m.grid[(dy+4)*9+dx+4] if max(abs(dx),abs(dy))<=4 else ' '
             shade=250 if c=='.' else 255
             if c==' ':c=m.atlas.get(k,' ');shade=240
             if k in path and c in ' .':c=':';shade=247
-            line+=('\033[7m@\033[0m ' if c=='@' else '  ' if c==' ' else f'\033[38;5;{shade}m{c}\033[0m ')
-        rows.append(line)
+            line+=('\033[7m@\033[0m ' if c=='@' else '  ' if c==' ' else ('' if shade==lastshade else f'\033[38;5;{shade}m')+c+' ')
+            if c!=' ':lastshade=None if c=='@' else shade
+        rows.append(line.rstrip()+'\033[0m')
     out=[x[:w].ljust(w) if '\033' not in x else x for x in rows+foot]
-    old=getattr(s,'turbo_rows',[])
+    old=getattr(s,'turbo_rows',[]) if getattr(s,'turbo_size',None)==(w,h) else []
+    s.turbo_size=(w,h)
     print(''.join(f'\033[{j+1};1H'+x+'\033[K' for j,x in enumerate(out) if not s.prev or j>=len(old) or old[j]!=x),end='',flush=True)
     s.turbo_rows=out;s.prev=['']*h;s.size=(-1,-1)
     return True
@@ -185,6 +188,7 @@ if [[ -f $cfg/turbo.conf ]]; then read -r n p TG_ENGINE TG_HUD TG_WEIGHT < "$cfg
 while :; do
  TG_THREADS=$(cat "$cfg/threads" 2>/dev/null || echo 4); export TG_THREADS
  echo "$n $p $TG_ENGINE $TG_HUD $TG_WEIGHT" > "$cfg/turbo.conf"
+ stty sane 2>/dev/null || true
  clear
  printf 'TUIGUN | CPU %s | фон %s | интервал %s\n1 Играть\n2 Наблюдать без Qwen\n3 Наблюдать с Qwen\n4 Фон без Qwen\n5 Фон с Qwen\n6 Настройки Qwen\n7 Число фоновых агентов\n8 Новый HUD: %s\n9 Калибровка CPU\n10 Все прежние режимы и обучение\n11 Лог сервера\n0 Выход\n' "$TG_THREADS" "$n" "$p" "$TG_HUD"
  read -r k || break
@@ -212,6 +216,9 @@ while :; do
  read -rp 'Enter: меню ' a
 done
 """
+edit('main.py','if self.screen and i==self.selected:self.paint()', 'if self.screen and i==self.selected:self.dirty=True')
+edit('main.py','self.refresh=now+1','self.refresh=now+1/24')
+edit('main.py','                    self.paint()\n                for i,entry','                    if getattr(self,"dirty",True) or now>=getattr(self,"heartbeat",0):\n                        self.paint();self.dirty=False;self.heartbeat=now+.25\n                if self.screen:wait=min(wait,max(0,self.refresh-now))\n                for i,entry')
 for f,s in files.items():compile(s,f,'exec')
 for s in (run,menu):subprocess.run(['bash','-n'],input=s,text=True,check=True)
 dst.mkdir(exist_ok=True)
