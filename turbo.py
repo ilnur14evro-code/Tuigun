@@ -215,7 +215,21 @@ done
 for f,s in files.items():compile(s,f,'exec')
 for s in (run,menu):subprocess.run(['bash','-n'],input=s,text=True,check=True)
 dst.mkdir(exist_ok=True)
-shutil.copyfile(src/'rewards.json',dst/'rewards.json')
+# Share all runtime assets with the native build; never duplicate binaries.
+import ctypes
+for name in ('native.so','rewards.json'):
+    if not (src/name).is_file():raise SystemExit(f'Отсутствует {src/name}: сначала выполните bash install.sh')
+ctypes.CDLL(str(src/'native.so'))
+for asset in src.iterdir():
+    if asset.suffix in ('.py','.pyc') or asset.name.startswith('.') or not asset.is_file():continue
+    target=dst/asset.name
+    tmp=dst/('.link-'+asset.name)
+    tmp.unlink(missing_ok=True)
+    tmp.symlink_to(Path('..')/'ai'/asset.name)
+    tmp.replace(target)
+for name in ('native.so','rewards.json'):
+    assert (dst/name).samefile(src/name)
+ctypes.CDLL(str(dst/'native.so'))
 for f,s in files.items():(dst/f).write_text(s)
 (root/'turbo-run.sh').write_text(run)
 (root/'turbo.sh').write_text(menu)
