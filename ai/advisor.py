@@ -53,6 +53,7 @@ class Advisor:
         self.latency=0
         self.valid=0
         self.detail=''
+        self.compact=False
     def request(self,m,step):
         if self.status not in ('IDLE','BUSY','OK'):return
         if m.end=='RUN' and step-self.last<min(16,self.period):return
@@ -62,14 +63,32 @@ class Advisor:
     def poll(self,history):
         if self.job:
             if self.job.poll() is None:
-                if time.monotonic()-self.started>45 or self.output.tell()>65536:
+                if time.monotonic()-self.started>45 or self.output.tell()>65536 or self.errors.tell()>1048576:
                     self.close();self.status='TIMEOUT'
                 return
             self.latency=round(time.monotonic()-self.started,2)
             self.output.seek(0)
             try:
                 if self.job.returncode:
-                    raise ValueError('llama-cli exit '+str(self.job.returncode))
+                    # Keep diagnostics separate from model JSON. Never print control codes.
+                    self.errors.seek(max(0,self.errors.tell()-4096))
+                    err=self.errors.read(4096) or self.output.read(1024)
+                    msg=err.decode('utf8','replace').strip()
+                    lines=msg.splitlines()
+                    relevant=[line for line in lines if any(word in line.lower()
+                              for word in ('error','invalid','unknown','failed','cannot','unsupported'))]
+                    detail=' | '.join((relevant or lines)[-3:])
+                    self.detail='llama-cli exit %d %s'%(self.job.returncode,ascii(detail[:420]))
+                    if not self.compact and any(word in msg.lower() for word in
+                            ('invalid argument','unknown argument','unknown option','unrecognized option',
+                             'unrecognised option','unexpected argument','unknown flag')):
+                        self.compact=True
+                        self._release()
+                        self._launch()
+                        return
+                    self.status='ERROR'
+                    self._release()
+                    return
                 raw=self.output.read(65537)
                 if len(raw)>65536:raise ValueError('oversized response')
                 idea=parse_reply(raw.decode('utf8','strict'))
@@ -84,25 +103,47 @@ class Advisor:
             except (ValueError,TypeError,RecursionError) as error:
                 self.detail=ascii(str(error)[:100])
                 self.status='INVALID'
-            self.output.close(); self.job=None
+            self._release()
         if self.queue and self.status in ('OK','IDLE'):
-            self.owner,data=self.queue.popleft()
-            prompt=('Analyze anonymized episodes. Infer a testable link, review previous errors, '
-                    'compress a lesson and propose a provisional goal. Return only one ASCII JSON line: '
-                    'action integer 0..39, sign 1 or -1, hypothesis string and lesson string <=100 chars. '
-                    'No other fields. /no_think '+json.dumps(data,separators=(',',':')))
-            self.output=tempfile.TemporaryFile()
+            self.owner,self.data=self.queue.popleft()
             self.started=time.monotonic()
-            try:
-                self.job=subprocess.Popen([self.binary,'-m',str(self.model),'--offline','--single-turn',
-                       '--simple-io','--no-show-timings','--no-warmup','--color','off','--no-display-prompt','--json-schema',json.dumps(SCHEMA),'--reasoning','off','-t','2','-c','1536','-n','112','-p',prompt],
-                       cwd=tempfile.gettempdir(),stdin=subprocess.DEVNULL,stdout=self.output,
-                       stderr=subprocess.DEVNULL,env={k:os.environ[k] for k in
-                           ('PATH','LD_LIBRARY_PATH','TMPDIR','PREFIX','LANG') if k in os.environ})
-                self.status='BUSY'
-            except OSError:
-                self.output.close();self.status='ERROR'
+            self._launch()
+
+    def _launch(self):
+        prompt=('Analyze anonymized episodes. Infer a testable link, review previous errors, '
+                'compress a lesson and propose a provisional goal. Return only one ASCII JSON line: '
+                'action integer 0..39, sign 1 or -1, hypothesis string and lesson string <=100 chars. '
+                'No other fields. /no_think '+json.dumps(self.data,separators=(',',':')))
+        # Keep local-only inference and structured output even on older CLI builds.
+        options=[] if self.compact else ['--simple-io','--no-show-timings','--no-warmup',
+                    '--color','off','--no-display-prompt','--reasoning','off']
+        cmd=[self.binary,'-m',str(self.model),'--offline','--single-turn',*options,
+             '--json-schema',json.dumps(SCHEMA),'-t','2','-c','1536','-n','112','-p',prompt]
+        self.output=tempfile.TemporaryFile()
+        self.errors=tempfile.TemporaryFile()
+        try:
+            self.workdir=tempfile.TemporaryDirectory(prefix='tuigun-cli-')
+            env={k:os.environ[k] for k in ('PATH','LD_LIBRARY_PATH','TMPDIR',
+                'PREFIX','LANG','ANDROID_ROOT','ANDROID_DATA','ANDROID_RUNTIME_ROOT',
+                'ANDROID_TZDATA_ROOT','ANDROID_I18N_ROOT') if k in os.environ}
+            env.update(HOME=self.workdir.name,XDG_CACHE_HOME=self.workdir.name,NO_COLOR='1')
+            self.job=subprocess.Popen(cmd,cwd=self.workdir.name,stdin=subprocess.DEVNULL,
+                  stdout=self.output,stderr=self.errors,env=env)
+            self.status='BUSY'
+        except OSError as error:
+            self.detail=ascii(str(error)[:200])
+            self._release()
+            self.status='ERROR'
+
+    def _release(self):
+        self.output.close()
+        self.errors.close()
+        if getattr(self,'workdir',None):self.workdir.cleanup()
+        self.job=None
+
     def close(self):
         if self.job:
-            self.job.kill();self.job.wait();self.output.close();self.job=None
+            self.job.kill()
+            self.job.wait()
+            self._release()
         self.queue.clear()
