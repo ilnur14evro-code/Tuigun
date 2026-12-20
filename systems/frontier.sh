@@ -17,6 +17,7 @@ river_at() {
 }
 
 encounter_start() {
+    focus=0
     rand_below 3
     enemy=$((roll_value+1))
     ((foe_hp=12+enemy*5))
@@ -28,6 +29,8 @@ foes=(None Wolf Raider Pack)
 encounter_action() {
     local key=$1 hurt damage
     case $key in
+        5) if ((!magazine || wear>=100)); then notice='Empty or broken'; return; fi
+           ((magazine--,wear+=2+arm,foe_hp-=impact[arm])) ;;
         1)
             rand_below 6
             ((damage=4+roll_value+9*(bag[4]>0)+skill/5-2*(hurts[2]+hurts[3]>0)))
@@ -36,13 +39,15 @@ encounter_action() {
         2)
             rand_below 10
             if ((roll_value<7-2*(hurts[4]+hurts[5]>0))); then
+                if ((focus)); then beast_hp[focus]=0; focus=0; fi
                 enemy=0 mode=view notice='Escaped'
                 advance 12
                 return
             fi ;;
         3)
             if ! take_kind 1; then notice='Need a ration'; return; fi
-            enemy=0 mode=view notice='Left food and withdrew'
+            if ((focus)); then beast_hp[focus]=0; focus=0; fi
+                enemy=0 mode=view notice='Left food and withdrew'
             advance 5
             return ;;
         4)
@@ -50,9 +55,11 @@ encounter_action() {
             ((hp+=24,hp=hp>100?100:hp)) ;;
         *) return ;;
     esac
+    ((focus)) && beast_hp[focus]=$foe_hp
     if ((foe_hp<=0)); then
         ((kills++,metal+=enemy==2,cloth++,coins+=enemy*3))
-        enemy=0 mode=view notice='Survived. Found supplies'
+        if ((focus)); then beast_hp[focus]=0; focus=0; fi
+                enemy=0 mode=view notice='Survived. Found supplies'
         log_event 16 "$kills"
     else
         rand_below 6

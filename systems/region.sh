@@ -7,10 +7,12 @@ daily_world() {
         fi
         ((stock[k]+=2,stock[k+1]+=1,stock[k+i+1]+=2))
         if ((stock[k+1]>=2 && stock[k]>=2)); then
-            ((stock[k]-=2,stock[k+1]-=2,population[i]+=day%3==0,treasury[i]+=6))
+            ((stock[k]-=2,stock[k+1]-=2,treasury[i]+=6))
         else ((population[i]--)); fi
         if ((i==0 && power)); then ((stock[k+1]+=2)); fi
     done
+    people_tick
+    weathering
     if ((garden && month>=4 && month<=10 && well)); then
         local pantry="$home_x,$home_y,1"
         ((stores[$pantry]+=garden))
@@ -80,7 +82,7 @@ trade() {
             case $town in
                 0) if ((coins<6)); then notice='Need 6 coins'; return; fi
                    ((coins-=6,hp+=35,hp=hp>100?100:hp,dose=dose>20?dose-20:0))
-                   hurts=() injury_count=0 notice='Vera treated you' ;;
+                   hurts=() injury_count=0 notice='Doctor treated you' ;;
                 1) if ((coins<4)); then notice='Need 4 coins'; return; fi
                    ((stone+=4,metal+=2,coins-=4)); notice='Stone +4 Metal +2' ;;
                 2) if ((coins<4)); then notice='Need 4 coins'; return; fi
@@ -107,7 +109,7 @@ travel() {
         advance "$cost" 0 2
     else
     ((cost=metres/2+10))
-    if ((truck && fuel>0)); then ((cost=cost/8+5,fuel--,truck--))
+    if drive "$metres"; then ((cost=cost/8+5))
     elif ((bike)); then ((cost=cost/3+5,bike--)); fi
     if ((month==1 || month==2)); then ((cost+=cost/2)); fi
     if ((weather==2)); then ((cost+=cost/4)); fi
@@ -118,18 +120,25 @@ travel() {
     stream
     locate
     mode=view
+    mob_start
     notice="Arrived in $cost min"
     log_event 12 "$route"
 }
 
 actors() {
     local i x y from elapsed
+    local -a signs=('' w r h)
+    for i in "${!origin[@]}"; do
+        ((health[i]>0 && i>3 && (nx[i]-gx_player)**2+(ny[i]-gy_player)**2<=225)) || continue
+        project_label n "${nx[i]}" "${ny[i]}"
+    done
     for i in 0 1 2; do
-        ((population[i])) || continue
-        ((x=town_x[i],y=town_y[i]-2))
-        if ((hour<7 || hour>=21)); then ((y+=4))
-        elif ((hour>=18)); then ((x++,y++)); fi
+        ((population[i] && health[i+1]>0)) || continue
+        ((x=nx[i+1],y=ny[i+1]))
         project_label "${people[i]:0:1}" "$x" "$y"
+    done
+    for i in 1 2 3 4 5 6; do
+        ((beast_hp[i]>0)) && project_label "${signs[beast_kind[i]]}" "${beast_x[i]}" "${beast_y[i]}"
     done
     if ((cargo)); then
         ((from=cargo-1,elapsed=720-(arrival-minutes),
@@ -146,8 +155,8 @@ actors() {
 cache_action() {
     local key=$1 id="$gx_player,$gy_player,$cache_kind"
     case $key in
-        w|a) ((cache_kind=(cache_kind+4)%5)) ;;
-        s|d) ((cache_kind=(cache_kind+1)%5)) ;;
+        w|a) ((cache_kind=(cache_kind+214)%215)) ;;
+        s|d) ((cache_kind=(cache_kind+1)%215)) ;;
         x) if take_kind "$cache_kind"; then ((stores[$id]++)); notice='Stored'
            else notice='No such item'; fi ;;
         f) if ((stores[$id]>0)); then

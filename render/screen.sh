@@ -54,12 +54,14 @@ compose() {
         line "Zoom out: need 32x12"
     else
         line ''
-        case $mode in
+        local display_mode=$mode
+        ((watching)) && display_mode=view
+        case $display_mode in
             view)
                 if ((reuse_view)); then next+=("${cached_rows[@]}")
                 else
                     scene
-                    if ((watching)); then cached_rows=("${next[@]:1}"); fi
+                    if ((watching && !campaign)); then cached_rows=("${next[@]:1}"); fi
                 fi ;;
             bag) show_bag ;;
             map) panel 'TUIGUN  /  REGION      N ^' ' Most ----+       -81,-39' '          |' '       Novaya -------- Rudnik' '       15,25           111,25' "You $((gx_player-level*98304)),$gy_player Z$level" "Home $home_x,$home_y" 'M Close    Y Travel' ;;
@@ -72,7 +74,7 @@ compose() {
             header="TUIGUN $state #$learned ${last_key^^} $feedback"
             data="BG:${#helper_pid[@]} XP:$shared_steps SYNC:$sync_rounds"
             ((${#data}>width)) && data="B${#helper_pid[@]} X$shared_steps S$sync_rounds"
-            msg="Face $face  Speed $((speed+1))   +/- Change"
+            msg="H$hp W$water F$food C$coins D$day x$((speed+1))"
             ((memory_error)) && msg='MEMORY SAVE FAILED'
             line "$msg"
             line 'P Pause  N Step  0 Save & quit'
@@ -96,7 +98,7 @@ compose() {
             ((debug)) && msg="Map ${ray_us}us UI ${buffer_us}us"
             line "$msg"
             case $mode in
-                view) line '? Help  F Use  I Bag  M Map  0' ;;
+                view) line '? Help  V Systems  F Use  I Bag' ;;
                 bag) line 'U Use R Turn X Drop E Belt I End' ;;
                 map) line 'M Close  Y Routes  0 Save & exit' ;;
                 death|encounter) line 'Choose number   0 Save & exit' ;;

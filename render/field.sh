@@ -45,7 +45,8 @@ cast() {
         if (((night || level<0) && !(at_home && power))); then
             ((r=lamp?11:4))
         fi
-    elif ((training_worker)); then r=5
+    fi
+    if ((training_worker && r>5)); then r=5
     fi
     ((fan_radius==r)) || fan "$r"
     glyph=() block=() markers=()

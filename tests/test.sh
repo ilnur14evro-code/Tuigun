@@ -57,7 +57,7 @@ pids=("${helper_pid[@]}")
 ((${#pids[@]}==3)) || fail helper_count
 base_seed=$seed base_x=$px base_y=$py
 for ((j=0;j<200;j++)); do layer[j]=0; done
-for ((j=0;j<63;j++)); do output[j]=0; done
+for ((j=0;j<out_count;j++)); do output[j]=0; done
 pool_tick
 pool_collect 8 || fail worker_timeout
 ((contributors==3)) || fail missing_worker

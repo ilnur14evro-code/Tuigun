@@ -7,7 +7,7 @@ for module in config world/street core/input render/field render/screen core/eng
     source "$root/$module.sh" || exit 1
 done
 if [[ -f $root/systems/state.sh ]]; then
-    for module in state time work region interface frontier; do
+    for module in state time work region interface frontier life fieldwork; do
         source "$root/systems/$module.sh" || exit 1
     done
 elif [[ ${BASH_SOURCE[0]} == "$0" ]]; then
@@ -24,7 +24,7 @@ if [[ ${BASH_SOURCE[0]} == "$0" && $1 == --watch ]]; then
     watching=1; brain_file="$HOME/.tuigun-$seed.brain"; brain_init; brain_load; fi
 if [[ ${BASH_SOURCE[0]} == "$0" ]]; then
     case $1 in
-        --watch) play ;;
+        --watch) campaign_start && play ;;
         --bench) benchmark ;;
         --help) echo 'bash game.sh [--bench | --watch] | TUIGUN_HELPERS=0..3 TUIGUN_BATCH=1..16 | Arrows or WASD, tap to walk, F I M X J ? 0' ;;
         "") campaign_start && play ;;

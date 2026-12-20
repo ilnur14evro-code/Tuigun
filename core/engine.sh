@@ -8,13 +8,13 @@ clock_us() {
 draw() {
     local a b c reuse_view=0 view_key
     # In observer mode only F can edit the scene without moving the camera.
-    if ((watching)) && [[ $mode == view ]]; then
+    if ((watching && !campaign)) && [[ $mode == view ]]; then
         view_key="$px,$py,$angle,$eye,$width,$height,$seed"
         if [[ $cached_view == "$view_key" && $last_key != f ]]; then reuse_view=1; fi
         cached_view=$view_key
     else cached_view=; fi
     clock_us; a=$now
-    if [[ $mode == view ]] && ((!reuse_view && width>=32 && height>=8)); then cast; fi
+    if [[ $mode == view || $watching == 1 ]] && ((!reuse_view && width>=32 && height>=8)); then cast; fi
     clock_us; b=$now
 
     compose
@@ -114,22 +114,23 @@ play() {
     return 0
 }
 
-# Screen-only observer. Integer network, 24 samples -> 8 clipped ReLUs
-# -> 7 action values. Scale 32. No map, pose, inventory or HUD inputs.
+# Campaign observer. Integer network, 24 signals -> 8 clipped ReLUs
+# -> 32 action values. Scale 32. Local glyphs, body and resources.
 brain_init() {
     local i
     shopt -s extglob
-    controls=(w s a d j x f)
+    controls=(w s a d j x f z drink eat heal rest buyW buyF sell roof well fill mail home stove power found fire novaya rudnik most service cell bandage reload buyMed)
+    ((choices=${#controls[@]},out_count=choices*9,parameters=200+out_count))
     delays=(800000 400000 200000 80000 20000)
     speed=2 steps=0 updates=0 pending=0 signature= last_key=- feedback=INIT
     history=() layer=() output=() trace=()
     lifetime_xp=0 saved_xp=0 sync_rounds=0
     learned=0 saved_at=0 memory_slot=1 memory_error=0
     for ((i=0;i<200;i++)); do layer[i]=$((RANDOM%17-8)); done
-    for ((i=0;i<63;i++)); do output[i]=$((RANDOM%11-5)); done
+    for ((i=0;i<out_count;i++)); do output[i]=$((RANDOM%11-5)); done
 }
 
-# Only visible map symbols enter the network. The centre is always @.
+# The central tile is always @. Nearby symbols and status enter the network.
 # Compare the surrounding 7x7 patch for novelty, independent of screen size.
 observe_scene() {
     local x y i=0 symbol byte
@@ -144,6 +145,14 @@ observe_scene() {
             fi
         done
     done
+    # The outer samples share space with body and inventory signals.
+    if ((campaign)); then
+        ((pixels[0]=hp/2-25,pixels[1]=food/2-25,pixels[2]=water/2-25,
+          pixels[3]=energy/2-25,pixels[4]=town>=0?24:-24,pixels[5]=at_home?24:-24,
+          pixels[18]=bag[0]?24:-24,pixels[19]=bag[1]?24:-24,
+          pixels[20]=coins>=8?16:-16,pixels[21]=wood>=2?16:-16,
+          pixels[22]=stone>=2?16:-16,pixels[23]=enemy?24:-24))
+    fi
     pixels[24]=32
 }
 
@@ -155,13 +164,16 @@ brain_choose() {
     done
     inputs[24]=32
     brain_forward
-    for ((a=0;a<7;a++)); do
+    for ((a=0;a<choices;a++)); do
         ((score=values[a]+RANDOM%7))
         if ((score>best)); then best=$score choice=$a; fi
     done
-    if ((RANDOM%100<explore_pct)); then choice=$((RANDOM%7)); fi
+    if ((RANDOM%100<explore_pct)); then choice=$((RANDOM%choices)); fi
     last_key=${controls[choice]}
     prior=$signature
+    utility
+    before=$utility_value
+    before_time=$minutes
     pending=1
     ((++steps))
 }
@@ -176,7 +188,7 @@ brain_forward() {
         ((hidden[h]=z<0?0:z>1024?32:z/32))
     done
     hidden[8]=32
-    for ((a=0;a<7;a++)); do
+    for ((a=0;a<choices;a++)); do
         z=0
         for ((h=0;h<9;h++)); do
             ((z+=hidden[h]*output[a*9+h]))
@@ -195,6 +207,14 @@ brain_learn() {
         reward=-12 feedback=SEEN
     else
         reward=24 feedback=NEW
+    fi
+    if ((campaign)); then
+        utility
+        ((delta=utility_value-before,reward=reward/2+delta*2))
+        if ((hp<=0)); then reward=-60 feedback=DEAD
+        elif ((delta>0)); then feedback=GAIN
+        elif ((delta<0)); then feedback=LOSS; fi
+        ((reward=reward>60?60:reward< -60?-60:reward))
     fi
     result_reward=$reward
     train_action "$reward" 1
@@ -244,7 +264,60 @@ watch_input() {
     esac
     ((width>=32 && height>=8 && !resize)) || return
     brain_choose
-    action "$last_key"
+    agent_act
+}
+
+utility() {
+    ((utility_value=hp*2+food+water+energy/2+coins+bag_count*6+wood+stone+metal+
+       22*shelter+20*well+15*stove+25*power+30*founded+trust*6))
+    return 0
+}
+
+agent_act() {
+    local n kind
+    if ((!campaign)); then action "$last_key"; return; fi
+    dirty=1 notice=
+    if [[ $mode == death ]]; then
+        inherit_world
+        before=0
+        utility; before=$utility_value
+        return
+    fi
+    if [[ $mode == encounter ]]; then
+        last_key="fight$((choice%5+1))"
+        encounter_action "$((choice%5+1))"
+        return
+    fi
+    case $last_key in
+        drink|eat|heal)
+            case $last_key in drink) kind=0 ;; eat) kind=1 ;; heal) kind=2 ;; esac
+            for n in "${!carried[@]}"; do
+                if ((carried[n]==kind)); then use_item "$n"; break; fi
+            done ;;
+        rest) advance 240 1 ;;
+        buyW) market_kind=0; trade f ;;
+        buyF) market_kind=1; trade f ;;
+        sell) market_kind=1; trade x ;;
+        roof) build 2 ;;
+        well) build 4 ;;
+        fill) build 7 ;;
+        stove) build 3 ;;
+        power) build 5 ;;
+        found) build 6 ;;
+        mail) trade j ;;
+        home) travel 4 ;;
+        fire) shoot ;;
+        novaya) travel 1 ;;
+        rudnik) travel 2 ;;
+        most) travel 3 ;;
+        service) trade e ;;
+        cell) market_kind=3; trade f ;;
+        bandage) craft 1 ;;
+        reload) reload_arm ;;
+        buyMed) market_kind=2; trade f ;;
+        *) campaign_key "$last_key" ;;
+    esac
+    if ((minutes==before_time && hp>0)); then advance 1; fi
 }
 
 # Alternating snapshots: a truncated write leaves the other generation intact.
@@ -253,7 +326,7 @@ brain_save() {
     [[ $brain_file && ( $learned != "$saved_at" || $lifetime_xp != "$saved_xp" ) ]] || return 0
     local slot=$((1-memory_slot)) i
     if {
-        printf 'TGN2 %s %s\n%s\n%s\n' "$learned" "$lifetime_xp" "${layer[*]}" "${output[*]}" &&
+        printf 'TGN3 %s %s\n%s\n%s\n' "$learned" "$lifetime_xp" "${layer[*]}" "${output[*]}" &&
         printf '%s\n' "${history[@]}" &&
         printf 'END %s\n' "$learned"
     } > "$brain_file.$slot"; then
@@ -270,7 +343,7 @@ brain_read_slot() {
     [[ -f $brain_file.$slot ]] || return 1
     mapfile -t lines < "$brain_file.$slot" || return 1
     local xp=0
-    if [[ ${lines[0]} =~ ^TGN2\ (0|[1-9][0-9]{0,11})\ (0|[1-9][0-9]{0,14})$ ]]; then
+    if [[ ${lines[0]} =~ ^TGN[23]\ (0|[1-9][0-9]{0,11})\ (0|[1-9][0-9]{0,14})$ ]]; then
         total=${BASH_REMATCH[1]} xp=${BASH_REMATCH[2]}
     else return 1; fi
     ((total+xp>learned+lifetime_xp)) || return 1
@@ -278,7 +351,10 @@ brain_read_slot() {
     ((${#lines[@]}==n+4)) && [[ ${lines[n+3]} == "END $total" ]] || return 1
     read -ra a <<< "${lines[1]}"
     read -ra b <<< "${lines[2]}"
-    ((${#a[@]}==200 && ${#b[@]}==63)) || return 1
+    if [[ ${lines[0]} == TGN2* ]] && ((${#b[@]}==63)); then
+        for ((i=63;i<out_count;i++)); do b[i]=0; done
+    fi
+    ((${#a[@]}==200 && ${#b[@]}==out_count)) || return 1
     for w in "${a[@]}"; do [[ $w =~ ^-?(0|[1-9][0-9]?)$ ]] && ((w>=-32 && w<=32)) || return 1; done
     for w in "${b[@]}"; do [[ $w =~ ^-?(0|[1-9][0-9]?)$ ]] && ((w>=-64 && w<=64)) || return 1; done
     for ((i=0;i<n;i++)); do
@@ -311,22 +387,18 @@ helper_loop() {
     ((seed=(seed+104729*index)%1000000000,angle=index*9,
       explore_pct=index*20-5))
     street
+    campaign_start || return
     layout
     helper_view
     while read -ra request; do
-        ((${#request[@]}==264)) || break
+        ((${#request[@]}==parameters+1)) || break
         round=${request[0]}
         layer=("${request[@]:1:200}")
-        output=("${request[@]:201:63}")
+        output=("${request[@]:201:out_count}")
         for ((j=0;j<batch_size;j++)); do
             brain_choose
-            old_pose="$px,$py,$angle,$eye"
-            action "$last_key"
-            if [[ $last_key != f && $old_pose == "$px,$py,$angle,$eye" ]]; then
-                brain_observe
-            else
-                helper_view
-            fi
+            agent_act
+            helper_view
         done
         printf '%d %s %s\n' "$round" "${layer[*]}" "${output[*]}" || break
     done
@@ -378,11 +450,11 @@ pool_collect() {
             continue
         fi
         if ! read -r -u "$fd" -t "$read_limit" -a reply 2>/dev/null ||
-           ((${#reply[@]}!=264 || reply[0]!=dispatched)); then
+           ((${#reply[@]}!=parameters+1 || reply[0]!=dispatched)); then
             pool_close "$i"
             continue
         fi
-        for ((j=0;j<263;j++)); do
+        for ((j=0;j<parameters;j++)); do
             ((summed[j]+=reply[j+1]-baseline_weights[j]))
         done
         busy[i]=0
@@ -397,13 +469,13 @@ pool_merge() {
     local j d v bound denom=$((contributors+1))
     ((contributors)) || return 0
     local -a weights=("${layer[@]}" "${output[@]}")
-    for ((j=0;j<263;j++)); do
+    for ((j=0;j<parameters;j++)); do
         ((d=summed[j],bound=j<200?32:64,
           v=weights[j]+(d+(d<0?-1:1)*(denom/2))/denom,
           weights[j]=v< -bound?-bound:v>bound?bound:v))
     done
     layer=("${weights[@]:0:200}")
-    output=("${weights[@]:200:63}")
+    output=("${weights[@]:200:out_count}")
     ((shared_steps+=contributors*batch_size,lifetime_xp+=contributors*batch_size,++sync_rounds))
     contributors=0
     if ((lifetime_xp-saved_xp>=300)); then brain_save; fi

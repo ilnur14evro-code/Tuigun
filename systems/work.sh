@@ -33,7 +33,7 @@ masonry() {
     id="$((x>>5)),$((y>>5)),$(((y&31)*32+(x&31)))"
     if river_at "$x" "$y"; then notice="Water"; return; fi
     if [[ ${mods[$id]} ]]; then
-        unset 'mods[$id]'
+        unset 'mods[$id]' 'integrity[$id]'
         ((stone+=2))
         notice='Wall dismantled'
     else
@@ -43,11 +43,12 @@ masonry() {
         done
         if ((stone<3 || !bag[4])); then notice='Need 3 stone and hammer'; return; fi
         ((stone-=3,skill++,projects++))
-        mods[$id]=C
+        mods[$id]=C integrity[$id]=100
         notice='Stone wall built'
     fi
     wear_tool
     reload_area
+    stability
     advance 40
 }
 
@@ -65,7 +66,9 @@ build() {
     ((at_home)) || { notice='Return home with Y 4'; return; }
     case $key in
         2) if ((wood<2 || stone<2 || shelter>=3)); then notice='Need 2 wood+stone or max'; return; fi
-           ((wood-=2,stone-=2,shelter++)) ;;
+           ((wood-=2,stone-=2,shelter++,roof_hp=100))
+           stability
+           if ((!shelter)); then advance 40; return; fi ;;
         3) if ((!shelter || stove || stone<4)); then notice='Need shelter and 4 stone'; return; fi
            ((stone-=4,stove=1)) ;;
         4) if ((well || wood<2 || metal<2)); then notice='Need 2 wood and metal'; return; fi
@@ -103,9 +106,10 @@ craft() {
            ((cloth-=2,metal--,mask=1)) ;;
         5) if ((metal<4 || !bag[4] || bike>=12)); then notice='4 metal + hammer / max'; return; fi
            ((metal-=4,bike=12)) ;;
-        6) if ((metal<8 || !bag[4] || !bag[3] || truck>=20)); then notice='8 metal hammer battery / max'; return; fi
+        6) if ((metal<8 || !bag[4] || !bag[3] || truck>0)); then notice='8 metal hammer battery / max'; return; fi
            take_kind 3
-           ((metal-=8,truck=20)) ;;
+           ((metal-=8,truck=1))
+           components=(100 100 100 100 100) ;;
         7) if ((!stove || !at_home || wood<1)); then notice='Home stove + wood'; return; fi
            if ! take_kind 1; then notice="Need ration"; return; fi
            ((wood--,food+=55,food=food>100?100:food,cold=0)) ;;

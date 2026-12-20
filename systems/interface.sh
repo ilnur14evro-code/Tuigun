@@ -11,7 +11,13 @@ panel() {
 show_panel() {
     local i k s name n info mark
     case $mode in
-        encounter) panel "ENCOUNTER: ${foes[enemy]}" "HP $hp   Threat $foe_hp" "Hammer ${bag[4]:-0} Armor $coat" '1 Fight  2 Retreat' '3 Distract with ration' '4 Bandage' '0 Save encounter and leave' ;;
+        civic) civic_panel ;;
+        succession) panel 'PASS THE CAMP ON?' 'Advance 20 years and retire.' 'Items go to local cache.' 'Requires village, well, roof.' 'Y Confirm   Space Cancel' ;;
+        field) field_panel ;;
+        garage) panel "WORKSHOP  Truck $truck Fuel $fuel" "Engine ${components[0]} Wheels ${components[1]}" "Battery ${components[2]} Clutch ${components[3]}" "Brakes ${components[4]}" "< ${component_name[component]} >" 'F Repair 45%: M2 + hammer' '0% stops truck travel' ;;
+        structure) panel "HOME Roof $shelter HP $roof_hp" "Braces $braces  Stone $stone" "Wood $wood  Snow adds load" '1 Add brace W2' '2 Remove brace: risk collapse' '3 Maintain roof W1' ;;
+        exchange) panel "SUPPLIES $((supply-4))/210" "${item_name[supply]}  ${item_mass[supply]}g" "Price $((item_mass[supply]/200+3))  Coins $coins" "Bag ${bag[supply]:-0}" 'Up/down type Left/right size' 'F Buy  X Sell  I then U use' ;;
+        encounter) panel "ENCOUNTER: ${foes[enemy]}" "HP $hp   Threat $foe_hp" "Hammer ${bag[4]:-0} Armor $coat" '1 Fight  2 Retreat' '3 Distract with ration' '4 Bandage   5 Shoot' '0 Save encounter and leave' ;;
         council) panel "COUNCIL  Ppl $settlers  Radio $radio" "Trust $trust Farm $garden Rail $rail" "Mail ${faction[0]} / ${faction[1]} / ${faction[2]}" '1 Recruit two: 8 coins' '2 Meal: wood2 + food1' '3 Radio: power, 4 settlers,' '  deliver to all three towns' '4 Aid  5 Farm  6 Rail' ;;
         restoration)
             local stages=('Foundation: stone 3' 'Mortar: stone 2 + water' 'Centring: wood 3' 'Arch: stone 5' 'Roof: wood 2 + metal 2' 'Open to residents')
@@ -20,7 +26,7 @@ show_panel() {
             0) panel 'TUIGUN   Field notes' 'C Body    I Bag     U Belt' 'F Pick up / open   L Light' 'B Camp    K Craft   Z Search' 'G Market  Y Routes  M Map' 'T Rest    O Cache   N Journal' 'Z gather > B2 roof > B4 well' 'Arrows: next page  1/4' ;;
             1) panel 'CAMP AND RESTORATION' 'Z Search a new 4x4 area' 'B 2 Roof, 3 stove, 4 well' 'K 2 Hammer, B R chapel' 'G J Mail, Y 2 to Rudnik' 'B 6 Found, / Council' 'Radio needs mail to 3 towns' 'Arrows: next page  2/4' ;;
             2) panel 'CONTROLS' 'Arrows walk   Q E face' 'X Crouch  J Vault  R Wait' ', Downstairs  . Upstairs' 'I then U use or E belt' 'G trader hours 07-21' '0 Save & exit  P Pause' 'Arrows: next page  3/4' ;;
-            3) panel "MAP KEY" "@ You   ^ Camp   * Cache" "# % X Walls  = Window" "+ Door  / Open  - Vault" "W Water R Food H Hammer" "A Med B Battery ! Chapel" "& Tree   ~ River   _ Ice" "Arrows: next page  4/4" ;;
+            3) panel "MAP KEY" "@ You   ^ Camp   * Cache" "# % X Walls  = Window" "+ Door  / Open  - Vault" "W Water R Food H Hammer" "A Med B Battery ! Chapel" "& Tree   ~ River   _ Ice" 'V Systems  ! Shoot   4/4' ;;
             esac ;;
         body) panel "$date_text $clock_text ${sky_names[weather]} ${temp}C" \
              "HP $hp Food $food H2O $water" "Energy $energy Cold $cold Wet $wet" \
@@ -32,7 +38,7 @@ show_panel() {
              "5 Power $power M4 +battery" "6 Found village  7 Fill water" "8 Wall +/- S3 hammer  9 Move" "R Chapel  People $settlers" ;;
         craft) panel "W$wood M$metal C$cloth Wear $tool_wear/20" '1 Bandage C2  2 Hammer W1 M2' \
               "3 Coat C4 [$coat] 4 Mask C2 M1" "5 Bike M4 hammer [$bike]" "6 Truck M8 hammer battery" \
-              "Truck $truck trips Fuel $fuel" '7 Hot meal   8 Recharge lamp' "9 Boat W5 M1 [$boat]" ;;
+              "Truck $truck Fuel $fuel" '7 Hot meal   8 Recharge lamp' "9 Boat W5 M1 [$boat]" ;;
         rest) panel "REST $clock_text Shelter $covered" '1 Wait 1 hour' '2 Sleep 4 hours' '3 Sleep 8 hours' '4 Hunt outside town (90m)' \
              "Food $food Water $water Energy $energy" 'Cold and thirst can kill.' 'Sleep indoors for recovery.' ;;
         routes) panel "REGION $gx_player,$gy_player" "1 Novaya    15,25  ${population[0]} ppl" \
@@ -49,10 +55,10 @@ show_panel() {
                 "J Mail: $name" "Rep ${faction[town]} Jobs $quests" 'Arrows select goods' ;;
         cache)
             k="$gx_player,$gy_player,$cache_kind"
-            panel "CACHE $((gx_player-level*98304)),$gy_player Z$level" "< ${products[cache_kind]} >" "Here ${stores[$k]:-0}  Bag ${bag[cache_kind]:-0}" \
+            panel "CACHE $((gx_player-level*98304)),$gy_player Z$level" "< ${item_name[cache_kind]} >" "Here ${stores[$k]:-0}  Bag ${bag[cache_kind]:-0}" \
                'Arrows select' 'X Store one   F Take one' "Lost $death_x,$death_y Z$death_level" ;;
         journal)
-            local labels=('Collapse' 'Novaya built' 'Rudnik built' 'Most built' 'Survivor' 'Wound' 'Death' 'Roof weathering' 'Caravan sent' 'Caravan arrived' 'Caravan lost' 'Mail delivered' 'Travel' 'Village founded' 'Construction' 'Encounter' 'Won encounter' 'Radio online' 'Chapel repair')
+            local labels=('Collapse' 'Novaya built' 'Rudnik built' 'Most built' 'Survivor' 'Wound' 'Death' 'Roof weathering' 'Caravan sent' 'Caravan arrived' 'Caravan lost' 'Mail delivered' 'Travel' 'Village founded' 'Construction' 'Encounter' 'Won encounter' 'Radio online' 'Chapel repair' 'Birth total' 'Death total' 'Succession' 'Roof collapse')
             line "HISTORY D$day  Mail $quests"
             for ((i=events-1;i>=0 && i>=events-24 && ${#next[@]}<=height;i--)); do
                 ((k=i%24))
@@ -106,6 +112,12 @@ campaign_key() {
                     w|a) ((guide_page=(guide_page+3)%4)) ;;
                     d|s) ((guide_page=(guide_page+1)%4)) ;;
                 esac ;;
+                field) field_action "$key" ;;
+                civic) civic_action "$key" ;;
+                succession) [[ $key == y ]] && succession ;;
+                garage) garage_action "$key" ;;
+                structure) structure_action "$key" ;;
+                exchange) exchange_action "$key" ;;
                 council) council "$key" ;;
                 market) trade "$key" ;;
                 routes) travel "$key" ;;
@@ -137,6 +149,8 @@ campaign_key() {
             o) cache_kind=0 mode=cache ;;
             n) mode=journal ;;
             t) mode=rest ;;
+            v) mode=field ;;
+            '!') if ((!level)); then shoot; fi ;;
             r) advance 1 ;;
             z) salvage ;;
             u) use_item "$belt" ;;
@@ -149,6 +163,7 @@ campaign_key() {
                 elif [[ $key == f || $key == 5 ]]; then advance 1; fi ;;
         esac
     fi
+    if [[ $old_mode == "$mode" && $key == [wasd] && $mode != view ]]; then return 0; fi
     ((unsaved++))
     if ((unsaved>=12)) || [[ $mode == death || $old_mode != view || $key == [f5uz.,] ]]; then save_world; fi
     return 0

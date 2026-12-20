@@ -48,7 +48,7 @@ wound() {
 # Every action advances the same calendar. Long journeys are split at
 # hour boundaries, so resting cannot bypass a caravan or midnight.
 advance() {
-    local remain=$1 rest=${2:-0} chunk old_hour old_day
+    local previous_settlers=$settlers remain=$1 rest=${2:-0} chunk old_hour old_day
     locate
     if [[ $3 == 1 ]]; then covered=0 town=-1 at_home=0; fi
     if [[ $3 == 2 ]]; then covered=1; fi
@@ -101,6 +101,14 @@ advance() {
         fi
     done
     calendar
+    if ((previous_settlers!=settlers || settlers!=registered_settlers)); then
+        census
+        registered_settlers=$settlers
+    fi
+    if [[ ! $3 && $mode != death ]] && ((hp>0 && !level)); then
+        citizens_move
+        if [[ $mode == view ]]; then mobile_tick; fi
+    fi
     if ((hp<=0)); then
         hp=0 mode=death lamp=0 enemy=0
         log_event 6 "$generation"
@@ -127,6 +135,7 @@ use_item() {
         3) if ((charge>=180)); then notice='Battery full'; return; fi
            charge=180 ;;
         4) notice='Hammer: use B to build'; return ;;
+        *) consume_supply "$k" ;;
     esac
     remove_item "$n"
     notice="Used ${item_name[k]}"
@@ -147,6 +156,8 @@ inherit_world() {
     angle=0 pitch=0 eye=1741 lamp=0 charge=45 mode=view level=0
     reload_area
     locate
+    focus=0
+    mob_start
     log_event 4 "$generation"
     notice='New survivor. Gear at last death'
 }

@@ -35,7 +35,7 @@ log_event() {
 # single tile identifiers can be restored. Save files are never executed.
 snapshot() {
     local name i
-    printf 'TGN1 %s %s\n' "$seed" "$revision" || return 1
+    printf 'TGN2 %s %s\n' "$seed" "$revision" || return 1
     for name in "${state_fields[@]}"; do printf 'V %s %s\n' "$name" "${!name}" || return 1; done
     for name in "${index_fields[@]}" "${map_fields[@]}"; do
         local -n table=$name
@@ -61,7 +61,7 @@ read_world() {
     local -a records
     [[ -f $world_file.$slot ]] || return 1
     mapfile -t records < "$world_file.$slot" || return 1
-    [[ ${records[0]} =~ ^TGN1\ $seed\ ([1-9][0-9]{0,11})$ ]] || return 1
+    [[ ${records[0]} =~ ^TGN[12]\ $seed\ ([1-9][0-9]{0,11})$ ]] || return 1
     version=${BASH_REMATCH[1]}
     ((version>revision)) && [[ ${records[-1]} == "END $version" ]] || return 1
     local num='^-?(0|[1-9][0-9]{0,12})$'
@@ -80,7 +80,10 @@ read_world() {
             *) return 1 ;;
         esac
     done
-    ((count==${#state_fields[@]})) || return 1
+    if [[ ${records[0]} == TGN1* ]]; then
+        ((count==base_fields)) || return 1
+        serial_person=0 braces=3 roof_hp=100 components=()
+    else ((count==${#state_fields[@]})) || return 1; fi
     for name in "${index_fields[@]}" "${map_fields[@]}"; do
         local -n clear_table=$name
         clear_table=()
@@ -106,6 +109,15 @@ campaign_start() {
     local i n kind
     campaign=1 revision=0 world_slot=1 disk_error=0 unsaved=0
     world_file=$HOME/.tuigun-$seed.world
+    ((watching)) && world_file=
+    serial_person=0 births=0 losses=0 moves=0 focus=0 dynasty=0
+    rounds=12 magazine=6 arm=0 wear=0 braces=3 roof_hp=100 integrity=()
+    local field
+    for field in "${index_fields[@]:10}"; do
+        local -n reset_array=$field
+        reset_array=()
+    done
+    components=(100 100 100 100 100)
     save= loot_save=
     minutes=480 rng=$seed generation=1 start_day=0 distance=0
     hp=100 food=86 water=80 energy=95 wet=0 dose=0 cold=0
@@ -124,9 +136,11 @@ campaign_start() {
         log_event "$((i+1))" "$((1985+i*4+roll_value))"
     done
     log_event 4 1
-    read_world 0 || :
-    read_world 1 || :
-    if ((!revision)) && [[ -e $world_file.0 || -e $world_file.1 ]]; then
+    if [[ $world_file ]]; then
+        read_world 0 || :
+        read_world 1 || :
+    fi
+    if [[ $world_file ]] && ((!revision)) && [[ -e $world_file.0 || -e $world_file.1 ]]; then
         campaign=0
         echo 'No complete campaign snapshot. Choose another WORLD_SEED.' >&2
         return 1
@@ -136,6 +150,10 @@ campaign_start() {
     reload_area
     calendar
     locate
+    life_start
+    [[ ${beast_kind[1]} ]] || mob_start
+    [[ ${components[0]} ]] || components=(100 100 100 100 100)
+    for field in "${!mods[@]}"; do : "${integrity[$field]:=100}"; done
     mode=view
     ((enemy)) && mode=encounter
     ((hp<=0)) && mode=death

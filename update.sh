@@ -12,11 +12,12 @@ fi
 dir=$(mktemp -d "$HOME/Tuigun.build.XXXXXXXX")
 cd "$dir"
 mkdir core world render tests systems
-for file in systems/{state,time,work,region,interface,frontier}.sh game.sh config.sh core/{engine,input}.sh render/{field,screen}.sh world/street.sh tests/test.sh tests/campaign.sh README.md update.sh; do
+for file in systems/{state,time,work,region,interface,frontier,life,fieldwork}.sh game.sh config.sh core/{engine,input}.sh render/{field,screen}.sh world/street.sh tests/test.sh tests/campaign.sh tests/expansion.sh README.md update.sh; do
     curl -fsSL --retry 2 "$base/$file" -o "$file"
 done
 bash tests/test.sh
 bash tests/campaign.sh
+bash tests/expansion.sh
 ln -sfn "$dir" "$target"
 echo "Installed in $dir"
 echo 'Run: bash ~/Tuigun-current/game.sh'

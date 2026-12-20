@@ -295,6 +295,9 @@ stock_chunk() {
             ((x=gx*32+7+16*(n%2), y=gy*32+7+16*(n/2),
               kind=((seed+gx*31+gy*17+n*7)%5+5)%5))
         fi
+        if ((n<4 && (gx || gy) && n%2==0)); then
+            ((kind=5+((seed+gx*41+gy*13+n*7)%210+210)%210))
+        fi
         [[ ${taken[$x,$y]} ]] && continue
         loot_at[$x,$y]=$j
         loot_x[j]=$x loot_y[j]=$y loot_type[j]=$kind
