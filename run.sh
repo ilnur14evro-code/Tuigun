@@ -1,9 +1,10 @@
 #!/usr/bin/env bash
 set -eu
 cd -- "$(dirname -- "$0")"
-mode=${1:-play}
+mode=${1:-menu}
 if (($#)); then shift; fi
 case "$mode" in
+    menu) exec bash menu.sh ;;
     play) exec bash game.sh ;;
     benchmark) exec bash game.sh --bench ;;
     classic) export TUIGUN_CLASSIC=1; exec bash game.sh --watch ;;
@@ -14,5 +15,5 @@ case "$mode" in
             export TUIGUN_CLI=${TUIGUN_CLI:-"$HOME/.tuigun-ai/llama/build/bin/llama-cli"}
         fi
         exec python3 -B ai/main.py "$mode" "$@" ;;
-    *) echo './run.sh play|watch|hybrid|train|evaluate|check-qwen|reset|replay|benchmark|classic' >&2; exit 2 ;;
+    *) echo './run.sh menu|play|watch|hybrid|train|evaluate|check-qwen|reset|replay|benchmark|classic' >&2; exit 2 ;;
 esac
