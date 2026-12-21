@@ -54,17 +54,30 @@ class Advisor:
         self.valid=0
         self.detail=''
         self.compact=False
+        self.failures=0
+        self.retry_at=0.0
+    def _recover(self):
+        if self.status in ('INVALID','TIMEOUT','ERROR') and time.monotonic()>=self.retry_at:
+            self.status='IDLE'
+
+    def _fault(self,status):
+        self.status=status
+        self.failures+=1
+        self.retry_at=time.monotonic()+min(60,2**min(self.failures,5))
+
     def request(self,m,step):
+        self._recover()
         if self.status not in ('IDLE','BUSY','OK'):return
         if m.end=='RUN' and step-self.last<min(16,self.period):return
         if not (m.novel or m.loops>=32 or m.critical==m.turn or m.end!='RUN' or step-self.last>=self.period):return
         self.last=step
-        self.queue.append((m,summary(m)))
+        self.queue.append((m,summary(m),m.turn,m.context,m.end))
     def poll(self,history):
+        self._recover()
         if self.job:
             if self.job.poll() is None:
                 if time.monotonic()-self.started>45 or self.output.tell()>65536 or self.errors.tell()>1048576:
-                    self.close();self.status='TIMEOUT'
+                    self.close();self._fault('TIMEOUT')
                 return
             self.latency=round(time.monotonic()-self.started,2)
             self.output.seek(0)
@@ -86,26 +99,31 @@ class Advisor:
                         self._release()
                         self._launch()
                         return
-                    self.status='ERROR'
+                    self._fault('ERROR')
                     self._release()
                     return
                 raw=self.output.read(65537)
                 if len(raw)>65536:raise ValueError('oversized response')
                 idea=parse_reply(raw.decode('utf8','strict'))
-                idea.update(until=self.owner.turn+16,at=self.owner.turn,support=0,against=0)
-                self.owner.advice=idea
-                idea['context']=self.owner.context
-                idea['result']=self.owner.end
-                history.append(idea)
-                del history[:-64]
+                idea.update(until=self.request_turn+16,at=self.request_turn,support=0,against=0)
+                idea['context']=self.request_context
+                idea['result']=self.request_end
+                # A completed answer belongs to its request-time context, never
+                # to a different turn, state, world, or deceased agent.
+                if (self.owner.end=='RUN' and self.owner.context==self.request_context
+                        and self.request_turn<=self.owner.turn<idea['until']):
+                    self.owner.advice=idea
+                    history.append(idea)
+                    del history[:-64]
                 self.valid+=1
+                self.failures=0
                 self.status='OK'
             except (ValueError,TypeError,RecursionError) as error:
                 self.detail=ascii(str(error)[:100])
-                self.status='INVALID'
+                self._fault('INVALID')
             self._release()
         if self.queue and self.status in ('OK','IDLE'):
-            self.owner,self.data=self.queue.popleft()
+            self.owner,self.data,self.request_turn,self.request_context,self.request_end=self.queue.popleft()
             self.started=time.monotonic()
             self._launch()
 
@@ -133,7 +151,7 @@ class Advisor:
         except OSError as error:
             self.detail=ascii(str(error)[:200])
             self._release()
-            self.status='ERROR'
+            self._fault('ERROR')
 
     def _release(self):
         self.output.close()
