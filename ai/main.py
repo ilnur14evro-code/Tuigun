@@ -184,6 +184,10 @@ def evaluate(l,a):
             print('qwen SKIP',advisor.status);continue
         model=l
         records=[];steps=0;start=time.monotonic()
+        progress=sys.stderr.isatty()
+        if progress:
+            print(f'[{style}] 0/{a.seeds} worlds',file=sys.stderr,flush=True)
+        next_update=start+5
         try:
             for i in range(a.seeds):
                 w=World(900000000+10000000*a.suite+i,a.scenario)
@@ -193,9 +197,18 @@ def evaluate(l,a):
                     while m.end=='RUN':
                         w.send(m.choose(model,1 if style=='random' else 0))
                         m.finish(w.read(),False);steps+=1
+                        if progress and time.monotonic()>=next_update:
+                            now=time.monotonic()
+                            print(f'[{style}] world {i+1}/{a.seeds}, '
+                                  f'turn {m.turn}/{a.limit}, {now-start:.0f}s elapsed',
+                                  file=sys.stderr,flush=True)
+                            next_update=now+5
                         if style=='qwen':
                             advisor.request(m,steps);advisor.poll([])
                     records.append((m.v[30],m.end,len(m.visited),m.errors,len(m.objects),m.turn))
+                    if progress:
+                        print(f'[{style}] {i+1}/{a.seeds} worlds complete, '
+                              f'{m.end} after {m.turn} turns',file=sys.stderr,flush=True)
                 finally:w.close()
         finally:advisor.close()
         if style=='qwen' and not advisor.valid:
