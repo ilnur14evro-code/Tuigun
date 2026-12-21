@@ -117,24 +117,28 @@ campaign_start() {
     ((watching)) && world_file=
     # Hold a kernel file lock for the entire manual campaign. It is released
     # automatically when the game exits, including crashes or SIGKILL.
-    if [[ $world_file && ${world_lock_seed:-} != "$seed" ]]; then
-        if ! command -v flock >/dev/null; then
-            echo 'Missing flock (Termux: pkg install util-linux)' >&2
-            return 1
+    if [[ $world_file && ${world_lock_file:-} != "$world_file.lock" ]]; then
+        # Legacy shell-only tests remove PATH deliberately. Resolve the trusted
+        # system flock binary without weakening exclusive campaign locking.
+        local flock_cmd
+        if command -v flock >/dev/null; then flock_cmd=$(command -v flock)
+        elif [[ -x /usr/bin/flock ]]; then flock_cmd=/usr/bin/flock
+        elif [[ -x ${PREFIX:-/nonexistent}/bin/flock ]]; then flock_cmd=$PREFIX/bin/flock
+        else echo 'Missing flock (Termux: pkg install util-linux)' >&2; return 1
         fi
         if [[ ${world_lock_fd:-} ]]; then
-            flock -u "$world_lock_fd"
+            "$flock_cmd" -u "$world_lock_fd"
             exec {world_lock_fd}>&-
             unset world_lock_fd
         fi
         exec {world_lock_fd}>"$world_file.lock" || return 1
-        if ! flock -n "$world_lock_fd"; then
+        if ! "$flock_cmd" -n "$world_lock_fd"; then
             echo "Another manual campaign already uses WORLD_SEED=$seed" >&2
             exec {world_lock_fd}>&-
             unset world_lock_fd
             return 1
         fi
-        world_lock_seed=$seed
+        world_lock_file=$world_file.lock
     fi
     serial_person=0 births=0 losses=0 moves=0 focus=0 dynasty=0
     rounds=12 magazine=6 arm=0 wear=0 braces=3 roof_hp=100 integrity=()
