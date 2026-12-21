@@ -157,15 +157,31 @@ actors() {
 }
 
 cache_action() {
-    local key=$1 id="$gx_player,$gy_player,$cache_kind"
+    local key=$1 id="$gx_player,$gy_player,$cache_kind" stamp n
     case $key in
         w|a) ((cache_kind=(cache_kind+214)%215)) ;;
         s|d) ((cache_kind=(cache_kind+1)%215)) ;;
-        x) if take_kind "$cache_kind"; then ((stores[$id]++)); notice='Stored'
+        x) stamp=$minutes
+           for n in "${!carried[@]}"; do
+               if [[ ${carried[n]} == "$cache_kind" ]]; then
+                   stamp=${freshness[n]:-$minutes}
+                   break
+               fi
+           done
+           if take_kind "$cache_kind"; then
+               ((stores[$id]++))
+               cache_stored["$id,${stores[$id]}"]=$stamp
+               notice='Stored'
            else notice='No such item'; fi ;;
         f) if ((stores[$id]>0)); then
+               stamp=${cache_stored["$id,${stores[$id]}"]:-$minutes}
                receive "$cache_kind" || return
-               ((stores[$id]--)); notice='Retrieved'
+               if ((cache_kind==1 || cache_kind>=5 && cache_kind<65)); then
+                   freshness[selected]=$stamp
+               fi
+               unset "cache_stored[$id,${stores[$id]}]"
+               ((stores[$id]--))
+               notice='Retrieved'
            else notice='Empty'; fi ;;
     esac
 }

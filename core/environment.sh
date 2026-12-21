@@ -47,7 +47,14 @@ while IFS= read -r choice; do
         move_x=0 move_y=0 floor_step=9
     fi
     if ((hp<=0)); then outcome=DEATH reason=${causes[cause]}
-    elif [[ $scenario == day ]] && ((elapsed>=1440)); then outcome=SUCCESS reason=COMPLETE
+    elif [[ $scenario == day ]] && ((elapsed>=1440)); then
+        # Surviving a day alone is not a completed field-survival task.
+        # Exploration, field work and basic health are required for success.
+        if ((${#searched[@]}>=2 && hp>=30 && food>=20 && water>=20)); then
+            outcome=SUCCESS reason=COMPLETE
+        else
+            outcome=DEFEAT reason=NO_FIELD_PROGRESS
+        fi
     elif [[ $scenario == signal ]]; then
         if ((radio && elapsed<=10080)); then outcome=SUCCESS reason=COMPLETE
         elif ((elapsed>=10080)); then outcome=DEFEAT reason=WINDOW_CLOSED; fi

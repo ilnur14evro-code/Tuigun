@@ -20,6 +20,7 @@ if [[ -f SHA256SUMS ]]; then sha256sum -c SHA256SUMS; fi
 packages=()
 command -v python3 >/dev/null || packages+=(python)
 command -v c++ >/dev/null || packages+=(clang)
+command -v flock >/dev/null || packages+=(util-linux)
 if ((${#packages[@]})); then
     if command -v pkg >/dev/null && ask "Install ${packages[*]} using pkg?"; then
         pkg install -y "${packages[@]}"
@@ -34,7 +35,8 @@ mv -f ai/native.so.tmp ai/native.so
 chmod +x run.sh install.sh update.sh
 for test in tests/*.sh; do bash "$test"; done
 python3 -B tests/learning.py
-echo 'Ready. Run ./run.sh play or ./run.sh hybrid'
+python3 -B tests/qwen.py
+echo 'Ready. Run ./run.sh (menu), ./run.sh play or ./run.sh hybrid'
 optional_model() {
     local data=$HOME/.tuigun-ai
     local digest=ac2d97712095a558e31573f62f466a3f9d93990898b0ec79d7c974c1780d524a
