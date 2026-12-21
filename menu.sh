@@ -5,6 +5,22 @@ period=8
 trap 'echo' INT
 while :; do
  printf '\033[2J\033[H'
+ read -r rows cols < <(stty size 2>/dev/null) || { rows=16; cols=32; }
+ if (( rows < 23 || cols < 35 )); then
+ cat <<EOF
+TUIGUN     0 Выход
+1 Играть
+2 Смотреть   3 +Qwen
+4 Гибрид     5 +Qwen
+6 Обучение   7 Проверка
+8 Повтор     9 Классика
+10 Скорость  11 Тест Qwen
+12 Агенты: $n
+13 Интервал Qwen: $period
+14 Сброс обучения
+Номер и Enter:
+EOF
+ else
  cat <<EOF
           T U I G U N
 =================================
@@ -28,6 +44,7 @@ while :; do
 Qwen советует, агент решает.
 Номер и Enter:
 EOF
+ fi
  read -r k || break
  args=()
  case "$k" in
@@ -56,7 +73,7 @@ EOF
  11) args=(check-qwen);;
  12) read -rp 'Агенты: 1/2/3/4/8: ' a; [[ $a =~ ^[12348]$ ]] && n=$a; continue;;
  13) read -rp 'Интервал в шагах (1-9999): ' a; [[ $a =~ ^[1-9][0-9]{0,3}$ ]] && period=$a; continue;;
- 14) read -rp 'Сбросить обучение? Введите RESET: ' a; [[ $a == RESET ]] || continue; args=(reset);;
+ 14) read -rp 'Сброс обучения? RESET: ' a; [[ $a == RESET ]] || continue; args=(reset);;
  *) continue;;
  esac
  bash run.sh "${args[@]}"
