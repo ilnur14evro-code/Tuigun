@@ -1,6 +1,6 @@
 # Player campaigns own their state. The old door and pickup logs are
 # imported once, then kept intact for players returning to 0.5.
-declare -A mods searched stores
+declare -A mods searched stores cache_stored
 town_name=(Novaya Rudnik Most)
 town_x=(15 111 -81)
 town_y=(25 25 -39)
@@ -18,7 +18,7 @@ state_fields=(px py angle pitch eye minutes food water energy hp wet dose cold
  rng death_level tool_wear garden boat rail stress morale)
 index_fields=(carried rotated grid stock population treasury hurts log_day log_code
  log_num faction)
-map_fields=(taken ground changes mods searched stores)
+map_fields=(taken ground changes mods searched stores cache_stored)
 
 rand_below() {
     ((rng=(rng*1664525+1013904223)&4294967295, roll_value=(rng>>8)%$1))
@@ -77,7 +77,7 @@ read_world() {
             A) if [[ " ${index_fields[*]} " == *" $name "* ]]; then
                    [[ $key =~ ^(0|[1-9][0-9]{0,8})$ && $value =~ $num ]] || return 1
                elif [[ " ${map_fields[*]} " == *" $name "* ]]; then
-                   [[ $key =~ ^-?[0-9]+,-?[0-9]+(,-?[0-9]+)?$ ]] || return 1
+                   [[ $key =~ ^-?[0-9]+,-?[0-9]+(,-?[0-9]+){0,2}$ ]] || return 1
                    [[ $value =~ $num || $value =~ ^[oDBCLM]$ ]] || return 1
                else return 1; fi ;;
             *) return 1 ;;
@@ -115,6 +115,27 @@ campaign_start() {
     campaign=1 revision=0 world_slot=1 disk_error=0 unsaved=0
     world_file=$HOME/.tuigun-$seed.world
     ((watching)) && world_file=
+    # Hold a kernel file lock for the entire manual campaign. It is released
+    # automatically when the game exits, including crashes or SIGKILL.
+    if [[ $world_file && ${world_lock_seed:-} != "$seed" ]]; then
+        if ! command -v flock >/dev/null; then
+            echo 'Missing flock (Termux: pkg install util-linux)' >&2
+            return 1
+        fi
+        if [[ ${world_lock_fd:-} ]]; then
+            flock -u "$world_lock_fd"
+            exec {world_lock_fd}>&-
+            unset world_lock_fd
+        fi
+        exec {world_lock_fd}>"$world_file.lock" || return 1
+        if ! flock -n "$world_lock_fd"; then
+            echo "Another manual campaign already uses WORLD_SEED=$seed" >&2
+            exec {world_lock_fd}>&-
+            unset world_lock_fd
+            return 1
+        fi
+        world_lock_seed=$seed
+    fi
     serial_person=0 births=0 losses=0 moves=0 focus=0 dynasty=0
     rounds=12 magazine=6 arm=0 wear=0 braces=3 roof_hp=100 integrity=()
     local field
@@ -133,7 +154,7 @@ campaign_start() {
     travel_count=0 kills=0 next_risk=540 death_x=0 death_y=0 founded=0 death_level=0 tool_wear=0 garden=0 boat=0 rail=0 stress=0 morale=65
     population=(47 31 53) treasury=(80 75 110) faction=(0 0 0)
     stock=() hurts=() log_day=() log_code=() log_num=()
-    mods=() stores=() searched=()
+    mods=() stores=() searched=() cache_stored=()
     for ((i=0;i<15;i++)); do rand_below 8; stock[i]=$((roll_value+2)); done
     log_event 0 1984
     for ((i=0;i<3;i++)); do
