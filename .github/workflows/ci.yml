@@ -19,3 +19,5 @@ jobs:
         run: bash install.sh --no-llm </dev/null
       - name: Audit regression tests
         run: python3 -B tests/audit_regressions.py
+      - name: Interrupted update recovery
+        run: python3 -B tests/update_recovery.py
